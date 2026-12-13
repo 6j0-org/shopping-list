@@ -95,13 +95,20 @@ function render() {
   const listItems = searchItems(allList, state.search.list);
   const pantryItems = searchItems(allPantry, state.search.pantry);
 
+  // Still to get, by store section, then what's been bought in one "Bought" section at the bottom (in aisle order,
+  // as the server sorts it). The "Delete all bought items" button sits right under it.
+  const toGet = listItems.filter((i) => !i.checked);
+  const bought = listItems.filter((i) => i.checked);
   const list = $("#list");
   list.replaceChildren(
-    ...[...groupBySection(listItems)].map(([section, items]) =>
+    ...[...groupBySection(toGet)].map(([section, items]) =>
       el("div", { class: "group" },
         el("h2", {}, section),
         el("ul", { class: "items" }, items.map((i) => renderItem(i, false)))),
     ),
+    bought.length ? el("div", { class: "group bought" },
+      el("h2", {}, "Bought"),
+      el("ul", { class: "items" }, bought.map((i) => renderItem(i, false)))) : "",
   );
   showEmpty("#list-empty", allList, listItems, state.search.list, "Nothing on the list. Add something above.");
   $("#clear-checked").hidden = !allList.some((i) => i.checked); // removes every checked item, not only those shown
@@ -1101,7 +1108,7 @@ async function startList() {
 
   $("#clear-checked").addEventListener("click", () => guard(async () => {
     const { deleted } = await api("POST", "/api/items/clear-checked");
-    toast(`Removed ${deleted} item${deleted === 1 ? "" : "s"}`);
+    toast(`Deleted ${deleted} bought item${deleted === 1 ? "" : "s"}`);
     await refresh();
   }));
 
