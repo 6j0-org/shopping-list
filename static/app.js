@@ -521,6 +521,27 @@ function renderRecipe(r, isOpen) {
     }),
   }, `🛒 Add ${new Set(missing.map((i) => fold(i.name))).size} missing to list`) : null;
 
+  // After cooking: takes the pantry items this recipe used out of the pantry, after a confirm that names them. Each
+  // pantry item goes once, even if several ingredients matched it. When the pantry holds two items with the same name,
+  // the oldest goes.
+  const used = [...new Set(r.ingredients.filter((i) => i.have).map((i) => i.pantry_item))];
+  const removeUsed = used.length ? el("button", {
+    onclick: (e) => guard(async () => {
+      if (!confirm(`Remove these from your pantry?\n\n${used.join("\n")}`)) return;
+      e.target.disabled = true;
+      try {
+        const byAge = state.items.filter((i) => i.section === state.pantry).sort((a, b) => a.id - b.id);
+        const gone = used.map((name) => byAge.find((i) => i.name === name)).filter(Boolean);
+        for (const item of gone) await api("DELETE", `/api/items/${item.id}`);
+        await refresh();
+        toast(`Removed ${gone.length} item${gone.length === 1 ? "" : "s"} from the pantry`);
+        await loadRecipes();
+      } finally {
+        e.target.disabled = false;
+      }
+    }),
+  }, "Remove items from pantry") : null;
+
   const details = el("details", { class: "recipe", "data-id": r.id, open: isOpen });
   const edit = r.canEdit && el("button", { class: "ghost", onclick: () => {
     if (state.recipeEditing) return;
@@ -554,7 +575,8 @@ function renderRecipe(r, isOpen) {
       r.steps.length ? el("h3", {}, "Steps") : null,
       r.steps.length ? el("ol", { class: "steps" }, r.steps.map((s) => el("li", {}, s))) : null,
       r.source ? el("div", { class: "links" },
-        el("a", { href: r.source, target: "_blank", rel: "noopener" }, `Original recipe${host ? ` on ${host}` : ""} ↗`)) : null));
+        el("a", { href: r.source, target: "_blank", rel: "noopener" }, `Original recipe${host ? ` on ${host}` : ""} ↗`)) : null,
+      removeUsed ? el("div", { class: "row-actions" }, removeUsed) : null));
   return details;
 }
 
