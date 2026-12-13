@@ -9,6 +9,9 @@
 // someone sends him away.
 //
 // He's drawn badly on purpose: every line wobbles.
+//
+// In December he dresses for the holidays: a Santa hat, flopped over, and a candy cane in the hand he reaches out
+// with. The month is checked each time he leans in, so a tab left open into December finds him dressed.
 
 const IDLE_MS = 15000;
 const CHANCE = 0.1;
@@ -103,6 +106,18 @@ const SVG = `
     <path d="M140 400 C136 392 144 388 140 380 M156 410 C160 400 152 396 158 388 M146 424 C140 418 148 412 144 404
              M164 428 C170 420 162 414 168 406 M132 418 C126 410 134 404 128 398"
           fill="none" stroke-width="2.5"/>
+    <!-- December only: a Santa hat, too small, jammed on over the hair, flopping toward you -->
+    <g class="hd-december">
+      <path d="M232 44 C226 -10 190 -72 128 -94 C86 -108 46 -86 30 -46 C46 -62 66 -66 80 -56 C84 -20 80 20 74 66 Z"
+            fill="#c4202c" stroke-width="7"/>
+      <path d="M180 -40 C170 -10 176 14 170 34 M110 -70 C120 -40 114 -16 124 12" fill="none" stroke="#8a1018"
+            stroke-width="4"/>
+      <circle cx="30" cy="-40" r="21" fill="#fbf6ec" stroke-width="6"/>
+      <path d="M58 64 C100 46 190 28 240 32 C252 44 250 62 240 68 C190 64 110 78 64 94 C50 88 50 72 58 64 Z"
+            fill="#fbf6ec" stroke-width="7"/>
+      <path d="M86 70 C90 64 98 66 96 72 M140 56 C146 50 154 54 150 60 M196 48 C202 42 210 46 206 52 M20 -46 C24 -52
+               32 -50 30 -44" fill="none" stroke="#c9bfa8" stroke-width="3"/>
+    </g>
     <!-- a fly, interested -->
     <g transform="translate(236 60)">
       <ellipse cx="0" cy="0" rx="6" ry="4" fill="#1a1a1a" stroke="none"/>
@@ -120,6 +135,14 @@ const SVG = `
     <!-- sweat -->
     <path d="M206 92 C200 106 204 116 212 116 C220 116 222 106 206 92 Z" fill="#bfe6f2" stroke-width="3"/>
     <path d="M60 196 C56 206 58 214 64 214 C70 214 72 206 60 196 Z" fill="#bfe6f2" stroke-width="3"/>
+    <!-- December only: a candy cane, drawn before the arm so his fingers close around it -->
+    <g class="hd-december">
+      <path d="M-114 452 L-114 282 C-114 244 -164 244 -164 282 L-164 296" fill="none" stroke-width="18"/>
+      <path d="M-114 452 L-114 282 C-114 244 -164 244 -164 282 L-164 296" fill="none" stroke="#fbf6ec"
+            stroke-width="11" stroke-linecap="butt"/>
+      <path d="M-114 452 L-114 282 C-114 244 -164 244 -164 282 L-164 296" fill="none" stroke="#c4202c"
+            stroke-width="11" stroke-linecap="butt" stroke-dasharray="9 11"/>
+    </g>
     <!-- a skinny arm reaching toward you, with too many knuckles -->
     <path d="M86 322 C80 312 88 308 84 300 M90 340 C82 350 90 356 84 364 M80 330 C70 326 72 318 64 316"
           fill="none" stroke-width="2.5"/>
@@ -156,6 +179,7 @@ export function startHotDogMan({ allowed = () => true, onDismiss = () => {} } = 
     if (document.hidden || document.querySelector("dialog[open]")) return wait(); // try again later
     if (!allowed() || Math.random() >= CHANCE) return; // not this time; the next idle stretch gets another roll
     up = true;
+    man.classList.toggle("december", new Date().getMonth() === 11);
     man.classList.add("leaning");
     shield.classList.add("up");
   }

@@ -378,6 +378,7 @@ dialog label input { color: var(--text); font-size: 1rem; }
 .hotdog-shield { position: fixed; inset: 0; z-index: 50; display: none; }
 .hotdog-shield.up { display: block; }
 .hotdog-man svg { width: 100%; height: 100%; overflow: visible; }
+.hotdog-man:not(.december) .hd-december { display: none; } /* the Santa hat and candy cane */
 .hotdog-man.leaning {
   transform: translateX(52%) rotate(-20deg);
   visibility: visible;
