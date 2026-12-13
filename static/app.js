@@ -111,7 +111,7 @@ function render() {
       el("ul", { class: "items" }, bought.map((i) => renderItem(i, false)))) : "",
   );
   showEmpty("#list-empty", allList, listItems, state.search.list, "Nothing on the list. Add something above.");
-  $("#clear-checked").hidden = !allList.some((i) => i.checked); // removes every checked item, not only those shown
+  $("#clear-checked").disabled = !allList.some((i) => i.checked); // removes every checked item, not only those shown
 
   const pantry = $("#pantry");
   pantry.replaceChildren(
@@ -371,7 +371,7 @@ function renderMembers({ members }) {
       }, "Remove"))));
   const me = members.find((m) => m.you);
   const leave = $("#leave-btn");
-  leave.hidden = others === 0;
+  leave.disabled = others === 0;
   leave.onclick = () => guard(async () => {
     if (!confirm("Leave this list? You'll start over with an empty list, and the others keep this one.")) return;
     renderMembers(await api("DELETE", `/api/list/members/${me.id}`));
@@ -412,7 +412,7 @@ function renderSiri({ token, created, lastUsed }) {
     ? `You have a token, made ${day(created)}. ${lastUsed ? `Last used ${day(lastUsed)}.` : "Not used yet."}`
     : "You don't have a token.";
   $("#siri-make").textContent = created ? "Make a new token" : "Make a token";
-  $("#siri-revoke").hidden = !created;
+  $("#siri-revoke").disabled = !created;
   $("#siri-new").hidden = !token;
   $("#siri-token").textContent = token ? `Bearer ${token}` : "";
 }
@@ -514,8 +514,9 @@ function renderRecipe(r, isOpen) {
   // Puts the missing ingredients on the shopping list, noted as for this recipe. Something already on the list (for
   // another recipe, or added by hand) gets this recipe's quantity added to it instead of a second row: see
   // shop_for_recipe in server.py.
-  const addMissing = missing.length ? el("button", {
+  const addMissing = el("button", {
     class: "primary",
+    disabled: !missing.length,
     onclick: (e) => guard(async () => {
       e.target.disabled = true;
       try {
@@ -531,13 +532,14 @@ function renderRecipe(r, isOpen) {
         e.target.disabled = false;
       }
     }),
-  }, `🛒 Add ${new Set(missing.map((i) => fold(i.name))).size} missing to list`) : null;
+  }, missing.length ? `🛒 Add ${new Set(missing.map((i) => fold(i.name))).size} missing to list` : "🛒 Add missing to list");
 
   // After cooking: takes the pantry items this recipe used out of the pantry, after a confirm that names them. Each
   // pantry item goes once, even if several ingredients matched it. When the pantry holds two items with the same name,
   // the oldest goes.
   const used = [...new Set(r.ingredients.filter((i) => i.have).map((i) => i.pantry_item))];
-  const removeUsed = used.length ? el("button", {
+  const removeUsed = el("button", {
+    disabled: !used.length,
     onclick: (e) => guard(async () => {
       if (!confirm(`Remove these from your pantry?\n\n${used.join("\n")}`)) return;
       e.target.disabled = true;
@@ -549,10 +551,10 @@ function renderRecipe(r, isOpen) {
         toast(`Removed ${gone.length} item${gone.length === 1 ? "" : "s"} from the pantry`);
         await loadRecipes();
       } finally {
-        e.target.disabled = false;
+        e.target.disabled = !used.length;
       }
     }),
-  }, "Remove items from pantry") : null;
+  }, "Remove items from pantry");
 
   const details = el("details", { class: "recipe", "data-id": r.id, open: isOpen });
   const edit = r.canEdit && el("button", { class: "ghost", onclick: () => {
@@ -588,7 +590,7 @@ function renderRecipe(r, isOpen) {
       r.steps.length ? el("ol", { class: "steps" }, r.steps.map((s) => el("li", {}, s))) : null,
       r.source ? el("div", { class: "links" },
         el("a", { href: r.source, target: "_blank", rel: "noopener" }, `Original recipe${host ? ` on ${host}` : ""} ↗`)) : null,
-      removeUsed ? el("div", { class: "row-actions" }, removeUsed) : null));
+      el("div", { class: "row-actions" }, removeUsed)));
   return details;
 }
 
