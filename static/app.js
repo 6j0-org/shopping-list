@@ -140,7 +140,8 @@ function renderItem(item, inPantry) {
     }),
     el("div", { class: "text", onclick: startEdit },
       el("div", { class: "name" }, item.name),
-      item.quantity ? el("div", { class: "qty" }, item.quantity) : null),
+      item.quantity ? el("div", { class: "qty" }, item.quantity) : null,
+      item.recipes?.length ? el("div", { class: "for" }, forRecipes(item.recipes)) : null),
     el("div", { class: "actions" },
       inPantry ? el("button", {
         class: "icon", title: "Add to shopping list", "aria-label": `Add ${item.name} to shopping list`,
@@ -159,6 +160,12 @@ function renderItem(item, inPantry) {
         }),
       }, "🗑️")),
   );
+}
+
+// Which recipes a list item is for: "For Chili", or with more than one, how much each needs: "Chili: 1 · Tacos: 2".
+function forRecipes(parts) {
+  if (parts.length === 1) return `For ${parts[0].title}`;
+  return parts.map((p) => (p.quantity ? `${p.title}: ${p.quantity}` : p.title)).join(" · ");
 }
 
 function renderEditForm(item) {
@@ -497,24 +504,22 @@ function renderRecipe(r, isOpen) {
       el("span", { class: "measure" }, i.quantity));
   }));
 
-  // Puts each missing ingredient on the shopping list once, with the recipe's quantity, skipping any already there.
+  // Puts the missing ingredients on the shopping list, noted as for this recipe. Something already on the list (for
+  // another recipe, or added by hand) gets this recipe's quantity added to it instead of a second row: see
+  // shop_for_recipe in server.py.
   const addMissing = missing.length ? el("button", {
     class: "primary",
     onclick: (e) => guard(async () => {
       e.target.disabled = true;
       try {
-        const onList = new Set(state.items.filter((i) => i.section !== state.pantry).map((i) => fold(i.name)));
-        const toAdd = missing.filter((i) => {
-          if (onList.has(fold(i.name))) return false;
-          onList.add(fold(i.name));
-          return true;
-        });
-        for (const i of toAdd) {
-          await api("POST", "/api/items", { name: i.name, quantity: i.quantity, section: "auto" });
-        }
+        const items = missing.map((i) => ({ name: i.name, quantity: i.quantity }));
+        const { added, updated } = await api("POST", `/api/recipes/${r.id}/shop`, { items });
         await refresh();
-        toast(toAdd.length ? `Added ${toAdd.length} item${toAdd.length === 1 ? "" : "s"} to the list`
-                           : "Those are already on your list");
+        const n = (k) => `${k} item${k === 1 ? "" : "s"}`;
+        toast(added && updated ? `Added ${n(added)} to the list and more of ${updated} already there`
+            : added ? `Added ${n(added)} to the list`
+            : updated ? `Added more of ${n(updated)} already on the list`
+            : "Those are already on your list for this recipe");
       } finally {
         e.target.disabled = false;
       }

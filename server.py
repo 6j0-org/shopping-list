@@ -152,6 +152,10 @@ def init_db(path):
     if "id_saved" not in {r["name"] for r in _db.execute("PRAGMA table_info(users)")}:
         _db.execute("ALTER TABLE users ADD COLUMN id_saved INTEGER")
         _db.execute("ALTER TABLE users ADD COLUMN checked INTEGER")
+    # Which recipes a shopping list item is for, and how much of it each needs (see shop_for_recipe), as JSON.
+    # Databases from before recipes could add to the list lack the column.
+    if "recipes" not in {r["name"] for r in _db.execute("PRAGMA table_info(items)")}:
+        _db.execute("ALTER TABLE items ADD COLUMN recipes TEXT NOT NULL DEFAULT '[]'")
     _db.execute("CREATE INDEX IF NOT EXISTS items_list ON items (list_id)")
     _db.commit()
 
@@ -505,6 +509,8 @@ def row_to_dict(row):
     d = dict(row)
     d["section_auto"] = bool(d["section_auto"])
     d["checked"] = bool(d["checked"])
+    if "recipes" in d:
+        d["recipes"] = json.loads(d["recipes"])
     return d
 
 
@@ -521,6 +527,58 @@ def list_items(list_id):
         )
     )
     return items
+
+
+def shop_for_recipe(user, recipe_id, data):
+    """Put what a recipe needs on the shopping list: {"items": [{"name", "quantity"}]}, the recipe's missing
+    ingredients. An unchecked row for the same thing (recipes.list_key) gets the quantity added to it rather than a
+    second row, and each row remembers how much of it each recipe wants. A recipe already counted in a row isn't
+    counted again, so pressing the button twice changes nothing."""
+    recipe = get_recipe(user, recipe_id)
+    if not recipe:
+        raise HttpError(HTTPStatus.NOT_FOUND, "no such recipe")
+    wanted = data.get("items")
+    if not isinstance(wanted, list) or len(wanted) > 200 or not all(isinstance(i, dict) for i in wanted):
+        raise BadRequest("items must be a list of {name, quantity}")
+    needs = {}  # list_key -> [name, quantity]; garlic for the sauce and for the filling is one need
+    for i in wanted:
+        name, quantity = _clean_text(i, "name", required=True), _clean_text(i, "quantity")
+        key = recipes.list_key(name) or name.lower()
+        if key in needs:
+            needs[key][1] = recipes.add_quantities(needs[key][1], quantity)
+        else:
+            needs[key] = [name, quantity]
+
+    list_id, counts = user["list_id"], {"added": 0, "updated": 0, "skipped": 0}
+    with _db_lock:
+        rows = {}
+        for row in _db.execute(
+            "SELECT id, name, quantity, recipes FROM items WHERE list_id = ? AND section != ? AND checked = 0 "
+            "ORDER BY id", (list_id, sections.PANTRY),
+        ):
+            rows.setdefault(recipes.list_key(row["name"]) or row["name"].lower(), row)
+        for key, (name, quantity) in needs.items():
+            part = {"id": recipe_id, "title": recipe["title"], "quantity": quantity}
+            row = rows.get(key)
+            if row is None:
+                section, auto = _clean_section("auto", name)
+                _db.execute(
+                    "INSERT INTO items (name, quantity, section, section_auto, recipes, list_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    (name, quantity, section, int(auto), json.dumps([part]), list_id),
+                )
+                counts["added"] += 1
+                continue
+            parts = json.loads(row["recipes"])
+            if any(p["id"] == recipe_id for p in parts):
+                counts["skipped"] += 1
+                continue
+            _db.execute(
+                "UPDATE items SET quantity = ?, recipes = ?, updated_at = datetime('now') WHERE id = ?",
+                (recipes.add_quantities(row["quantity"], quantity), json.dumps(parts + [part]), row["id"]),
+            )
+            counts["updated"] += 1
+        _db.commit()
+    return counts
 
 
 def get_item(list_id, item_id):
@@ -891,6 +949,7 @@ ITEM_PATH = re.compile(r"^/api/items/(\d+)$")
 BARCODE_PATH = re.compile(r"^/api/barcode/(\d{6,14})$")
 MEMBER_PATH = re.compile(r"^/api/list/members/([0-9a-f]{32})$")
 RECIPE_PATH = re.compile(r"^/api/recipes/(\d+)$")
+RECIPE_SHOP_PATH = re.compile(r"^/api/recipes/(\d+)/shop$")
 FEEDBACK_PATH = re.compile(r"^/api/feedback/([A-Za-z0-9_-]{1,32})$")
 FEEDBACK_REPLY_PATH = re.compile(r"^/api/feedback/([A-Za-z0-9_-]{1,32})/replies/([A-Za-z0-9_-]{1,32})$")
 FEEDBACK_ACTION_PATH = re.compile(r"^/api/feedback/([A-Za-z0-9_-]{1,32})/(replies|status)$")
@@ -1086,6 +1145,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(HTTPStatus.CREATED, create_recipe(user, self._read_json(RECIPE_BYTES)))
             if path == "/api/recipes/import":
                 return self._send_json(HTTPStatus.CREATED, import_recipe(user, self._read_json(RECIPE_BYTES)))
+        m = RECIPE_SHOP_PATH.match(path)
+        if m and method == "POST":
+            return self._send_json(HTTPStatus.OK, shop_for_recipe(user, int(m.group(1)), self._read_json()))
         m = RECIPE_PATH.match(path)
         if m and method == "PUT":
             return self._send_json(HTTPStatus.OK, update_recipe(user, int(m.group(1)), self._read_json(RECIPE_BYTES)))

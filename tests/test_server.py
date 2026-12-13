@@ -173,6 +173,37 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 201, recipe)
         return recipe
 
+    def test_recipes_share_shopping_list_rows(self):
+        sid, _ = self.sign_in("shop-sub")
+        chili = self.add_recipe(sid, title="Chili")
+        tacos = self.add_recipe(sid, title="Tacos")
+        shop = lambda recipe, *items: self.request(
+            "POST", f"/api/recipes/{recipe['id']}/shop", {"items": [{"name": n, "quantity": q} for n, q in items]},
+            sid=sid)[1]
+
+        self.assertEqual(shop(chili, ("Yellow onions", "1"), ("Garlic", "2 cloves"), ("garlic", "1 clove")),
+                         {"added": 2, "updated": 0, "skipped": 0})
+        self.add(sid, "Red onion")  # by hand: not the same thing as a yellow onion
+        self.assertEqual(shop(tacos, ("yellow onion", "2"), ("Red Onions", "1/2")),
+                         {"added": 0, "updated": 2, "skipped": 0})
+        self.assertEqual(shop(tacos, ("yellow onion", "2"))["skipped"], 1, "a recipe counts once")
+
+        items = {i["name"]: i for i in self.request("GET", "/api/items", sid=sid)[1]}
+        self.assertEqual(sorted(items), ["Garlic", "Red onion", "Yellow onions"])
+        onions = items["Yellow onions"]
+        self.assertEqual(onions["quantity"], "3")
+        self.assertEqual([(p["title"], p["quantity"]) for p in onions["recipes"]], [("Chili", "1"), ("Tacos", "2")])
+        self.assertEqual((items["Garlic"]["quantity"], items["Garlic"]["recipes"][0]["quantity"]),
+                         ("3 cloves", "3 cloves"))
+        self.assertEqual((items["Red onion"]["quantity"], [p["title"] for p in items["Red onion"]["recipes"]]),
+                         ("1/2", ["Tacos"]))
+
+        # A checked row is bought: a new need gets its own row.
+        self.request("PUT", f"/api/items/{onions['id']}", {"checked": True}, sid=sid)
+        self.assertEqual(shop(chili, ("Yellow onion", "1"))["added"], 1)
+        self.assertEqual(self.request("POST", "/api/recipes/99999/shop", {"items": []}, sid=sid)[0], 404)
+        self.assertEqual(self.request("POST", f"/api/recipes/{chili['id']}/shop", {"items": "x"}, sid=sid)[0], 400)
+
     def test_name_suggestions_are_gone(self):
         sid, _ = self.sign_in("cache-sub")
         self.assertEqual(self.request("GET", "/api/ingredients", sid=sid)[0], 404)

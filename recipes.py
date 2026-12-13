@@ -11,6 +11,7 @@ some, its text otherwise; never photos), and asks Claude to put it in that shape
 import html.parser
 import http.client
 import ipaddress
+import fractions
 import json
 import os
 import re
@@ -118,6 +119,108 @@ def match(recipes, pantry_names, max_missing=None):
         results.append({**r, "ingredients": ingredients, "have": len(have), "missing": len(missing)})
     results.sort(key=lambda r: (r["missing"], -r["have"], r["title"].lower()))
     return results
+
+
+# --- Shopping for recipes -------------------------------------------------
+# Two recipes that need the same thing share one row on the shopping list, with their quantities added up.
+
+
+def list_key(name):
+    """What makes two shopping list rows the same thing: 'Yellow Onions' and 'yellow onion' are, but unlike
+    normalize(), 'red onion' and 'yellow onion' are not, since a shopper buys them separately."""
+    text = re.sub(r"[^a-z ]+", " ", name.lower().replace("-", " "))
+    text = " ".join(_singular(w) for w in text.split())
+    for old, new in SYNONYMS:
+        text = re.sub(rf"\b{old}\b", new, text)
+    return text
+
+
+VULGAR = {"½": "1/2", "⅓": "1/3", "⅔": "2/3", "¼": "1/4", "¾": "3/4", "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8"}
+# An amount at the front: "1 1/2", "1/2", "1.5", "2" (after VULGAR: "1½" and "½" too). The rest is the unit.
+AMOUNT = re.compile(r"^(\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)\s*(.*)$")
+RANGE = re.compile(r"^(?:-|–|to\b|or\b)")  # "2-3 cups", "2 to 3 cups": not something to add up
+# Units that don't take an "s": abbreviations, and sizes ("2 large").
+NO_PLURAL = set("g kg mg ml l oz lb lbs tbsp tsp c t pt qt gal fl large medium small whole big".split())
+
+
+def _parse_quantity(q):
+    """'1 ½ cups' -> (Fraction(3, 2), 'cups'), or None for anything that isn't an amount and a unit."""
+    for sym, frac in VULGAR.items():
+        q = re.sub(rf"(\d)\s*{sym}", rf"\1 {frac}", q).replace(sym, frac)
+    m = AMOUNT.match(q.strip())
+    if not m or RANGE.match(m.group(2)):
+        return None
+    total = fractions.Fraction(0)
+    for part in m.group(1).split():
+        num, _, den = part.partition("/")
+        if den and int(den) == 0:
+            return None
+        total += fractions.Fraction(int(num), int(den)) if den else fractions.Fraction(num)
+    return total, m.group(2).strip()
+
+
+def _unit_key(unit):
+    return " ".join("lb" if w == "lbs" else _singular(w) for w in unit.lower().replace(".", "").split())
+
+
+def _plural(unit):
+    words = unit.split()
+    last = words[-1] if words else ""
+    if not last or last.lower().rstrip(".") in NO_PLURAL or not last[-1].isalpha() or _singular(last) != last:
+        return unit
+    if last.endswith(("ch", "sh", "x", "s")):
+        last += "es"
+    elif len(last) > 1 and last.endswith("y") and last[-2] not in "aeiou":
+        last = last[:-1] + "ies"
+    else:
+        last += "s"
+    return " ".join(words[:-1] + [last])
+
+
+def _format_amount(f):
+    whole, rest = divmod(f, 1)
+    if rest and rest.denominator not in (2, 3, 4, 8):
+        return f"{float(f):.2f}".rstrip("0").rstrip(".")
+    if not rest:
+        return str(whole)
+    return f"{whole} {rest}" if whole else str(rest)
+
+
+def _is_singular(unit):
+    last = unit.split()[-1]
+    return _singular(last) == last
+
+
+def _add_term(a, b):
+    """The sum of two quantities with the same unit, or None if they can't be added."""
+    pa, pb = _parse_quantity(a), _parse_quantity(b)
+    if not pa or not pb or _unit_key(pa[1]) != _unit_key(pb[1]):
+        return None
+    total, unit = pa[0] + pb[0], pa[1]
+    if unit:
+        # Keep a spelling the inputs used for this many: "1 cup" + "2 cups" is "3 cups", "1/2 cup" twice is "1 cup".
+        singular = next((u for u in (pa[1], pb[1]) if _is_singular(u)), None)
+        plural = next((u for u in (pa[1], pb[1]) if not _is_singular(u)), None)
+        unit = (plural or _plural(singular)) if total > 1 else (singular or plural)
+    return f"{_format_amount(total)} {unit}".strip()
+
+
+def add_quantities(a, b):
+    """'1 cup' + '2 cups' = '3 cups'. Quantities are free text, so what can't be added is joined with ' + ', and
+    a later quantity joins the part with its unit: '1 cup + 2 cloves' + '1 cup' = '2 cups + 2 cloves'. Blank
+    means no amount was given, so it adds nothing."""
+    a, b = a.strip(), b.strip()
+    if not a or not b:
+        return a or b
+    terms = a.split(" + ")
+    if _parse_quantity(b) is None and b in (t.strip() for t in terms):
+        return a  # "to taste" twice is still "to taste"
+    for i, term in enumerate(terms):
+        summed = _add_term(term.strip(), b)
+        if summed:
+            terms[i] = summed
+            return " + ".join(terms)
+    return " + ".join(terms + [b])
 
 
 # --- Fetching a page ------------------------------------------------------

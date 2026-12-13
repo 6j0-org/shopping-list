@@ -133,7 +133,8 @@ html:not(.show-quantity) #pantry-add-form button { grid-column: 2; }
 .item .text { flex: 1; min-width: 0; cursor: pointer; }
 .item .name { overflow-wrap: anywhere; }
 .item .qty { color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
-.item.checked .name, .item.checked .qty { color: var(--checked); text-decoration: line-through; }
+.item .for { color: var(--muted); font-size: 0.8rem; font-style: italic; overflow-wrap: anywhere; }
+.item.checked .name, .item.checked .qty, .item.checked .for { color: var(--checked); text-decoration: line-through; }
 .item .actions { display: flex; flex: none; }
 
 .edit-form {

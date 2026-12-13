@@ -34,6 +34,23 @@ class ReadPageTest(unittest.TestCase):
         self.assertEqual(out, "Page title: Bread\n\nThe page's text:\nBread\n3 cups flour\n1 tsp yeast\nKnead & bake.")
 
 
+class QuantityTest(unittest.TestCase):
+    def test_add_quantities(self):
+        cases = [("1", "2", "3"), ("1 cup", "2 cups", "3 cups"), ("1/2 cup", "1/2 cup", "1 cup"),
+                 ("1 ½ cups", "¾ cup", "2 1/4 cups"), ("400 g", "200g", "600 g"), ("1 clove", "1 clove", "2 cloves"),
+                 ("1 (14 oz) can", "1 (14 oz) can", "2 (14 oz) cans"), ("1 large", "1 large", "2 large"),
+                 ("1 cup + 2 cloves", "1 cup", "2 cups + 2 cloves"), ("1 bunch", "2", "1 bunch + 2"),
+                 ("2-3 cloves", "2 cloves", "2-3 cloves + 2 cloves"), ("to taste", "to taste", "to taste"),
+                 ("", "2", "2"), ("2", "", "2")]
+        for a, b, want in cases:
+            self.assertEqual(recipes.add_quantities(a, b), want, (a, b))
+
+    def test_list_key(self):
+        self.assertEqual(recipes.list_key("Yellow Onions"), recipes.list_key("yellow onion"))
+        self.assertEqual(recipes.list_key("Scallions"), recipes.list_key("green onion"))
+        self.assertNotEqual(recipes.list_key("red onion"), recipes.list_key("yellow onion"))
+
+
 class MatchTest(unittest.TestCase):
     def test_filter_and_order(self):
         book = [
