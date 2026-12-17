@@ -1,2 +1,2 @@
 cryptography==50.0.2
-anthropic==2.19.0
+anthropic==2.20.0
